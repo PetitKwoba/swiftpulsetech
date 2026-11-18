@@ -187,11 +187,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithOAuth = useCallback(async (provider: 'google' | 'apple') => {
     try {
-      const { lovable } = await import('@/integrations/lovable/index');
-      const result = await lovable.auth.signInWithOAuth(provider, {
-        redirect_uri: window.location.origin,
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: window.location.origin },
       });
-      if (result.error) return { error: result.error.message || 'OAuth sign-in failed' };
+      if (error) return { error: error.message || 'OAuth sign-in failed' };
       return {};
     } catch (e) {
       return { error: e instanceof Error ? e.message : 'OAuth sign-in failed' };

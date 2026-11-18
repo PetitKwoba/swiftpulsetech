@@ -124,7 +124,7 @@ export default function DemandForecast() {
             AI Demand Forecasting
           </h2>
           <p className="text-sm text-muted-foreground">
-            Powered by Lovable AI · Predicts demand based on your sales history
+            AI-powered demand forecasts based on your sales history
           </p>
         </div>
         <Button onClick={generateForecast} disabled={loading}>
