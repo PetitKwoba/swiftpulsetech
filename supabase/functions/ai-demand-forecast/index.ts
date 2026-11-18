@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { errorResponse, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -7,6 +8,10 @@ const corsHeaders = {
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  const role = getCaller(req)?.role;
+  if (role !== "authenticated" && role !== "service_role") {
+    return errorResponse("Authentication required", 401);
+  }
 
   try {
     const { products } = await req.json();
@@ -44,56 +49,20 @@ Rules:
 - reorder_point should be ~2 weeks of predicted demand
 - Keep recommendations under 100 characters`;
 
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${GEMINI_API_KEY}`,
-        "Content-Type": "application/json",
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.2,
+          },
+        }),
       },
-      body: JSON.stringify({
-        model: "gemini-2.5-flash",
-        messages: [
-          { role: "user", content: prompt },
-        ],
-        tools: [
-          {
-            type: "function",
-            function: {
-              name: "return_forecasts",
-              description: "Return demand forecasts for products",
-              parameters: {
-                type: "object",
-                properties: {
-                  forecasts: {
-                    type: "array",
-                    items: {
-                      type: "object",
-                      properties: {
-                        product_id: { type: "string" },
-                        product_name: { type: "string" },
-                        current_stock: { type: "number" },
-                        avg_monthly_sales: { type: "number" },
-                        predicted_demand: { type: "number" },
-                        confidence: { type: "string", enum: ["high", "medium", "low"] },
-                        trend: { type: "string", enum: ["up", "down", "stable"] },
-                        recommendation: { type: "string" },
-                        reorder_point: { type: "number" },
-                        days_until_stockout: { type: ["number", "null"] }
-                      },
-                      required: ["product_id", "product_name", "current_stock", "avg_monthly_sales", "predicted_demand", "confidence", "trend", "recommendation", "reorder_point", "days_until_stockout"],
-                      additionalProperties: false
-                    }
-                  }
-                },
-                required: ["forecasts"],
-                additionalProperties: false
-              }
-            }
-          }
-        ],
-        tool_choice: { type: "function", function: { name: "return_forecasts" } },
-      }),
-    });
+    );
 
     if (!response.ok) {
       if (response.status === 429) {
@@ -108,18 +77,9 @@ Rules:
     }
 
     const aiData = await response.json();
-    
-    // Extract tool call response
-    const toolCall = aiData.choices?.[0]?.message?.tool_calls?.[0];
-    if (toolCall?.function?.arguments) {
-      const forecasts = JSON.parse(toolCall.function.arguments);
-      return new Response(JSON.stringify(forecasts), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Fallback: try to parse from content
-    const content = aiData.choices?.[0]?.message?.content;
+    const content = aiData.candidates?.[0]?.content?.parts
+      ?.map((part: { text?: string }) => part.text || "")
+      .join("");
     if (content) {
       const jsonMatch = content.match(/\{[\s\S]*\}/);
       if (jsonMatch) {

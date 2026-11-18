@@ -59,7 +59,7 @@ async function fetchProfile(userId: string): Promise<AppUser | null> {
     .from('profiles')
     .select('*')
     .eq('user_id', userId)
-    .single();
+    .maybeSingle();
 
   if (profileError || !profile) return null;
 
@@ -68,7 +68,7 @@ async function fetchProfile(userId: string): Promise<AppUser | null> {
     .from('user_roles')
     .select('role')
     .eq('user_id', userId)
-    .single();
+    .maybeSingle();
 
   return {
     id: profile.user_id,
@@ -205,21 +205,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Track user activity: update last_seen_at and log access
+  const sessionUserId = session?.user.id;
   useEffect(() => {
-    if (!session?.user) return;
-    const uid = session.user.id;
+    if (!sessionUserId) return;
 
     // Update last_seen_at
-    supabase.from('profiles').update({ last_seen_at: new Date().toISOString() } as any).eq('user_id', uid).then(() => {});
+    supabase.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('user_id', sessionUserId).then(() => {});
 
     // Insert access log
-    supabase.from('access_logs' as any).insert({
-      user_id: uid,
+    supabase.from('access_logs').insert({
+      user_id: sessionUserId,
       event_type: 'session_start',
       user_agent: navigator.userAgent,
       path: window.location.pathname,
     }).then(() => {});
-  }, [session?.user?.id]);
+  }, [sessionUserId]);
 
   const refreshProfile = useCallback(async () => {
     if (session?.user) {

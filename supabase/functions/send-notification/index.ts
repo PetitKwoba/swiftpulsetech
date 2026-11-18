@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { errorResponse, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,6 +12,13 @@ serve(async (req) => {
 
   try {
     const { event_type, order_id, user_id, metadata } = await req.json();
+    const caller = getCaller(req);
+    if (
+      caller?.role !== "service_role"
+      && !(caller?.role === "authenticated" && caller.sub === user_id)
+    ) {
+      return errorResponse("Unauthorized");
+    }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;

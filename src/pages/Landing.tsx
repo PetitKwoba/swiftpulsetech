@@ -1,8 +1,16 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Factory, Store, Users, ArrowRight, Shield, Globe, TrendingUp, Wallet, Truck, CalendarCheck } from 'lucide-react';
+import { Factory, Store, Users, ArrowRight, Shield, Globe, TrendingUp, Wallet, Truck, CalendarCheck, Star, Package } from 'lucide-react';
+import { useProducts } from '@/hooks/use-products';
+import { useCurrency } from '@/lib/currency-context';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 
 export default function Landing() {
+  const { data: products = [] } = useProducts();
+  const { format } = useCurrency();
+  const featuredProducts = products.filter(product => product.is_featured).slice(0, 4);
+
   return (
     <div>
       {/* Hero */}
@@ -27,6 +35,59 @@ export default function Landing() {
           </div>
         </div>
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,hsl(38_80%_55%/0.15),transparent_60%)]" />
+      </section>
+
+      <section className="border-b bg-muted/20 px-4 py-16 md:py-20">
+        <div className="container mx-auto">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold uppercase tracking-[0.18em] text-primary">
+                <Star className="h-4 w-4 fill-secondary text-secondary" /> Curated by Odunga
+              </div>
+              <h2 className="mt-2 font-display text-3xl font-bold">Odunga Featured</h2>
+              <p className="mt-2 max-w-xl text-muted-foreground">Quality products, strong value, and reliable producer profiles selected by our marketplace team.</p>
+            </div>
+            <Button variant="outline" asChild>
+              <Link to="/products?featured=true">View Odunga Featured <ArrowRight className="ml-1 h-4 w-4" /></Link>
+            </Button>
+          </div>
+
+          {featuredProducts.length > 0 ? (
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {featuredProducts.map(product => (
+                <Link key={product.id} to={`/products/${product.id}`}>
+                  <Card className="h-full overflow-hidden transition-all hover:-translate-y-0.5 hover:shadow-lg">
+                    <div className="relative aspect-[4/3] bg-muted">
+                      {product.images?.[0] ? (
+                        <img src={product.images[0]} alt={product.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full items-center justify-center"><Package className="h-10 w-10 text-muted-foreground/30" /></div>
+                      )}
+                      <Badge className="absolute left-2 top-2 gap-1 bg-secondary text-secondary-foreground">
+                        <Star className="h-3 w-3 fill-current" /> Featured
+                      </Badge>
+                    </div>
+                    <CardContent className="p-4">
+                      <p className="line-clamp-1 font-display font-semibold">{product.name}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{product.producer_name} · {product.producer_country}</p>
+                      <p className="mt-3 font-display text-lg font-bold">{format(product.base_price)} <span className="text-xs font-normal text-muted-foreground">/ unit</span></p>
+                    </CardContent>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <Card className="mt-8 border-dashed">
+              <CardContent className="flex flex-col items-center justify-center py-10 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-secondary/15 text-secondary">
+                  <Star className="h-6 w-6 fill-current" />
+                </div>
+                <p className="mt-4 font-display font-semibold">Our first featured collection is being curated</p>
+                <p className="mt-1 text-sm text-muted-foreground">Browse the marketplace while our team selects standout products.</p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       </section>
 
       {/* How it works */}

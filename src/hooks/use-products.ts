@@ -10,10 +10,11 @@ export interface ProductRow {
   images: string[] | null;
   moq: number;
   base_price: number;
-  bulk_pricing: any;
+  bulk_pricing: unknown;
   stock_quantity: number;
   lead_time_days: number;
   is_active: boolean;
+  is_featured: boolean;
   created_at: string;
   updated_at: string;
 }

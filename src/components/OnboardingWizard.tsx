@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { CheckCircle2, Package, ShoppingCart, Users, ArrowRight, Store, Sparkles } from 'lucide-react';
 
 const ONBOARDING_KEY = 'waholo_onboarding_seen';
@@ -73,7 +72,7 @@ export default function OnboardingWizard() {
             Welcome to OdungaMarket, {user.name}! 🎉
           </DialogTitle>
           <DialogDescription>
-            Here's how to get started as a <Badge variant="secondary" className="ml-1 capitalize">{user.role}</Badge>
+            Here's how to get started as a <span className="ml-1 font-medium capitalize">{user.role}</span>
           </DialogDescription>
         </DialogHeader>
 

@@ -163,26 +163,31 @@ export default function Support() {
 
     setCreating(true);
 
-    const insertObj = user
-      ? {
-          user_id: user.id,
-          subject: subject.trim(),
-          description: description.trim(),
-          category,
-          priority,
-          status: 'open' as const,
-        }
-      : {
-          subject: subject.trim(),
-          description: description.trim(),
-          category,
-          priority,
-          status: 'open' as const,
-          guest_name: guestName.trim(),
-          guest_email: guestEmail.trim(),
-        };
-
-    const { data, error } = await supabase.from('support_tickets').insert(insertObj as any).select('id').single();
+    const { data, error } = user
+      ? await supabase
+          .from('support_tickets')
+          .insert({
+            user_id: user.id,
+            subject: subject.trim(),
+            description: description.trim(),
+            category,
+            priority,
+            status: 'open',
+          })
+          .select('id')
+          .single()
+          .then(({ data: ticket, error: insertError }) => ({
+            data: ticket?.id ?? null,
+            error: insertError,
+          }))
+      : await supabase.rpc('create_guest_support_ticket', {
+          _subject: subject.trim(),
+          _description: description.trim(),
+          _category: category,
+          _priority: priority,
+          _guest_name: guestName.trim(),
+          _guest_email: guestEmail.trim(),
+        });
 
     if (error) {
       console.error('Error creating ticket:', error);
@@ -192,7 +197,7 @@ export default function Support() {
 
       // Save guest ticket ID and rate limit entry
       if (isGuest && data) {
-        const updated = [...guestTicketIds, data.id];
+        const updated = [...guestTicketIds, data];
         setGuestTicketIds(updated);
         localStorage.setItem('guest_ticket_ids', JSON.stringify(updated));
         // Record rate limit

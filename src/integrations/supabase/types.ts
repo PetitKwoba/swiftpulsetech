@@ -1316,6 +1316,18 @@ export type Database = {
           },
         ]
       }
+      category_requests: {
+        Row: { created_at: string; id: string; name: string; producer_id: string; review_note: string | null; reviewed_at: string | null; reviewed_by: string | null; status: string }
+        Insert: { created_at?: string; id?: string; name: string; producer_id: string; review_note?: string | null; reviewed_at?: string | null; reviewed_by?: string | null; status?: string }
+        Update: { created_at?: string; id?: string; name?: string; producer_id?: string; review_note?: string | null; reviewed_at?: string | null; reviewed_by?: string | null; status?: string }
+        Relationships: []
+      }
+      product_categories: {
+        Row: { created_at: string; created_by: string | null; icon: string | null; id: string; is_active: boolean; name: string; parent_id: string | null; sort_order: number; updated_at: string }
+        Insert: { created_at?: string; created_by?: string | null; icon?: string | null; id?: string; is_active?: boolean; name: string; parent_id?: string | null; sort_order?: number; updated_at?: string }
+        Update: { created_at?: string; created_by?: string | null; icon?: string | null; id?: string; is_active?: boolean; name?: string; parent_id?: string | null; sort_order?: number; updated_at?: string }
+        Relationships: []
+      }
       products: {
         Row: {
           base_price: number
@@ -1328,6 +1340,11 @@ export type Database = {
           id: string
           images: string[] | null
           is_active: boolean
+          is_featured: boolean
+          approval_status: string
+          approved_by: string | null
+          approved_at: string | null
+          rejection_reason: string | null
           lead_time_days: number
           moq: number
           name: string
@@ -1346,6 +1363,11 @@ export type Database = {
           id?: string
           images?: string[] | null
           is_active?: boolean
+          is_featured?: boolean
+          approval_status?: string
+          approved_by?: string | null
+          approved_at?: string | null
+          rejection_reason?: string | null
           lead_time_days?: number
           moq?: number
           name: string
@@ -1364,6 +1386,11 @@ export type Database = {
           id?: string
           images?: string[] | null
           is_active?: boolean
+          is_featured?: boolean
+          approval_status?: string
+          approved_by?: string | null
+          approved_at?: string | null
+          rejection_reason?: string | null
           lead_time_days?: number
           moq?: number
           name?: string
@@ -2115,7 +2142,7 @@ export type Database = {
           status: string
           subject: string
           updated_at: string
-          user_id: string
+          user_id: string | null
         }
         Insert: {
           assigned_to?: string | null
@@ -2136,7 +2163,7 @@ export type Database = {
           status?: string
           subject: string
           updated_at?: string
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           assigned_to?: string | null
@@ -2473,6 +2500,17 @@ export type Database = {
       }
     }
     Functions: {
+      create_guest_support_ticket: {
+        Args: {
+          _subject: string
+          _description: string
+          _category: string
+          _priority: string
+          _guest_name: string
+          _guest_email: string
+        }
+        Returns: string
+      }
       compute_commission: {
         Args: { _product_id: string; _quantity: number; _subtotal: number }
         Returns: number

@@ -77,6 +77,7 @@ Deno.serve(async (req) => {
       email,
       password,
       user_metadata,
+      app_metadata: { admin_created: true },
       email_confirm: true, // Auto-confirm email for admin-created users
     })
 
@@ -95,8 +96,21 @@ Deno.serve(async (req) => {
       })
     }
 
-    // The trigger function will handle profile and role creation automatically
-    // based on the user_metadata
+    // Promote only through this authenticated admin/service-role path. Public
+    // signup continues to be restricted by the database trigger.
+    if (user_metadata.role === 'admin') {
+      const { error: roleError } = await adminSupabase
+        .from('user_roles')
+        .update({ role: 'admin' })
+        .eq('user_id', newUser.user.id)
+
+      if (roleError) throw new Error(`Failed to assign admin role: ${roleError.message}`)
+
+      await adminSupabase
+        .from('profiles')
+        .update({ is_approved: true, is_verified: true })
+        .eq('user_id', newUser.user.id)
+    }
 
     // Log the admin action
     await supabase.from('audit_logs').insert({

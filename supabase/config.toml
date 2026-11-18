@@ -7,22 +7,22 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.weekly-payouts]
-verify_jwt = false
+verify_jwt = true
 
 [functions.biweekly-producer-payouts]
-verify_jwt = false
+verify_jwt = true
 
 [functions.monthly-referrer-payouts]
-verify_jwt = false
+verify_jwt = true
 
 [functions.release-held-funds]
-verify_jwt = false
+verify_jwt = true
 
 [functions.ai-demand-forecast]
-verify_jwt = false
+verify_jwt = true
 
 [functions.send-notification]
-verify_jwt = false
+verify_jwt = true
 
 [functions.paystack-initialize]
 verify_jwt = false

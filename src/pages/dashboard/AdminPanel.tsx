@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Users, Package, ShoppingCart, Link2, CheckCircle, Clock, FileText, Send, Eye, BarChart3, Settings as SettingsIcon, ScrollText, AlertTriangle, CheckCircle2, Power, UserCog, Ban, MessageCircle, Percent, Activity } from 'lucide-react';
+import { Users, Package, ShoppingCart, Link2, CheckCircle, Clock, FileText, Send, Eye, BarChart3, Settings as SettingsIcon, ScrollText, AlertTriangle, CheckCircle2, Power, UserCog, Ban, MessageCircle, Percent, Activity, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminAnalytics from '@/components/AdminAnalytics';
 import SearchableTable from '@/components/admin/SearchableTable';
@@ -26,6 +26,7 @@ import AdminSupportAssignment from '@/components/admin/AdminSupportAssignment';
 import AdminCustomRoles from '@/components/admin/AdminCustomRoles';
 import ActiveUsersAccessLog from '@/components/admin/ActiveUsersAccessLog';
 import PayoutsManagement from '@/components/admin/PayoutsManagement';
+import CategoryManagement from '@/components/admin/CategoryManagement';
 
 interface Profile {
   user_id: string;
@@ -123,6 +124,44 @@ export default function AdminPanel() {
     await logAudit('toggle_product', 'product', productId, { is_active: newStatus, product_name: products.find(p => p.id === productId)?.name });
     setProducts(prev => prev.map(p => p.id === productId ? { ...p, is_active: newStatus } : p));
     toast.success(`Product ${newStatus ? 'activated' : 'deactivated'}`);
+  };
+
+  const handleToggleFeatured = async (productId: string, currentStatus: boolean) => {
+    const nextStatus = !currentStatus;
+    const { error } = await supabase
+      .from('products')
+      .update({ is_featured: nextStatus })
+      .eq('id', productId);
+
+    if (error) {
+      toast.error('Failed to update featured status: ' + error.message);
+      return;
+    }
+
+    await logAudit('toggle_featured_product', 'product', productId, {
+      is_featured: nextStatus,
+      product_name: products.find(p => p.id === productId)?.name,
+    });
+    setProducts(prev => prev.map(p => p.id === productId ? { ...p, is_featured: nextStatus } : p));
+    toast.success(nextStatus ? 'Added to Odunga Featured' : 'Removed from Odunga Featured');
+  };
+
+  const handleProductApproval = async (productId: string, approve: boolean) => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const { error } = await supabase.from('products').update({
+      approval_status: approve ? 'approved' : 'rejected',
+      approved_by: approve ? user.id : null,
+      approved_at: approve ? new Date().toISOString() : null,
+      rejection_reason: approve ? null : 'Not approved by administrator',
+    }).eq('id', productId);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    await logAudit(approve ? 'approve_product' : 'reject_product', 'product', productId, {});
+    setProducts(prev => prev.map(product => product.id === productId ? { ...product, approval_status: approve ? 'approved' : 'rejected' } : product));
+    toast.success(approve ? 'Product approved' : 'Product rejected');
   };
 
   // Bulk toggle products
@@ -233,6 +272,7 @@ export default function AdminPanel() {
             </TabsTrigger>
             <TabsTrigger value="users">Users</TabsTrigger>
             <TabsTrigger value="products">Products</TabsTrigger>
+            <TabsTrigger value="categories">Categories</TabsTrigger>
             <TabsTrigger value="orders">Orders</TabsTrigger>
             <TabsTrigger value="payouts">Payouts</TabsTrigger>
             <TabsTrigger value="disputes"><AlertTriangle className="mr-1.5 h-4 w-4" /> Disputes</TabsTrigger>
@@ -328,6 +368,8 @@ export default function AdminPanel() {
               { key: 'base_price', label: 'Price', render: p => `$${Number(p.base_price).toFixed(2)}`, exportValue: p => String(p.base_price) },
               { key: 'moq', label: 'MOQ', render: p => p.moq, exportValue: p => String(p.moq) },
               { key: 'stock_quantity', label: 'Stock', render: p => p.stock_quantity, exportValue: p => String(p.stock_quantity) },
+              { key: 'approval_status', label: 'Approval', render: p => <Badge variant={p.approval_status === 'approved' ? 'default' : 'outline'}>{p.approval_status}</Badge>, exportValue: p => p.approval_status },
+              { key: 'is_featured', label: 'Featured', render: p => p.is_featured ? <Badge className="bg-secondary text-secondary-foreground"><Star className="mr-1 h-3 w-3 fill-current" /> Featured</Badge> : <span className="text-muted-foreground">—</span>, exportValue: p => p.is_featured ? 'Yes' : 'No' },
               { key: 'is_active', label: 'Active', render: p => p.is_active ? <Badge className="bg-success text-success-foreground">Yes</Badge> : <Badge variant="outline">No</Badge>, exportValue: p => p.is_active ? 'Yes' : 'No' },
             ]}
             keyExtractor={p => p.id}
@@ -335,12 +377,28 @@ export default function AdminPanel() {
             selectedIds={selectedProducts}
             onSelectionChange={setSelectedProducts}
             actions={p => (
-              <Button size="sm" variant="outline" onClick={() => handleToggleProduct(p.id, p.is_active)}>
-                <Power className="mr-1 h-3.5 w-3.5" /> {p.is_active ? 'Deactivate' : 'Activate'}
-              </Button>
+              <div className="flex justify-end gap-1.5">
+                {p.approval_status !== 'approved' && (
+                  <>
+                    <Button size="sm" onClick={() => handleProductApproval(p.id, true)}><CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve</Button>
+                    {p.approval_status === 'pending' && <Button size="sm" variant="outline" onClick={() => handleProductApproval(p.id, false)}><Ban className="mr-1 h-3.5 w-3.5" /> Reject</Button>}
+                  </>
+                )}
+                <Button size="sm" variant={p.is_featured ? 'secondary' : 'outline'} onClick={() => handleToggleFeatured(p.id, p.is_featured)}>
+                  <Star className={`mr-1 h-3.5 w-3.5 ${p.is_featured ? 'fill-current' : ''}`} />
+                  {p.is_featured ? 'Unfeature' : 'Feature'}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => handleToggleProduct(p.id, p.is_active)}>
+                  <Power className="mr-1 h-3.5 w-3.5" /> {p.is_active ? 'Deactivate' : 'Activate'}
+                </Button>
+              </div>
             )}
             exportFileName="products"
           />
+        </TabsContent>
+
+        <TabsContent value="categories" className="mt-4">
+          <CategoryManagement />
         </TabsContent>
 
         <TabsContent value="orders" className="mt-4">

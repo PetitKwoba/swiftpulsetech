@@ -210,7 +210,12 @@ export default function ProducerDashboard() {
                     )}
                     <div className="flex items-start justify-between">
                       <div><h3 className="font-display font-semibold">{p.name}</h3><p className="text-xs text-muted-foreground">{p.category}</p></div>
-                      <Badge variant={p.is_active ? 'default' : 'outline'}>{p.is_active ? 'Active' : 'Inactive'}</Badge>
+                      <div className="flex flex-col items-end gap-1">
+                        <Badge variant={p.approval_status === 'pending' ? 'outline' : p.is_active ? 'default' : 'outline'}>
+                          {p.approval_status === 'pending' ? 'Pending approval' : p.approval_status === 'rejected' ? 'Rejected' : p.is_active ? 'Active' : 'Inactive'}
+                        </Badge>
+                        {p.is_featured && <Badge className="bg-secondary text-secondary-foreground"><Sparkles className="mr-1 h-3 w-3" /> Odunga Featured</Badge>}
+                      </div>
                     </div>
                     <div className="mt-3 flex gap-4 text-sm">
                       <span>${Number(p.base_price).toFixed(2)}/unit</span>

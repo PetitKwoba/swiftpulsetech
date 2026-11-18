@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { ImagePlus, X, Plus, Trash2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BulkTier } from '@/lib/types';
+import { useProductCategories } from '@/hooks/use-product-categories';
 
 interface ProductData {
   id: string;
@@ -23,6 +24,8 @@ interface ProductData {
   images: string[] | null;
   bulk_pricing: any;
   is_active: boolean;
+  is_featured: boolean;
+  approval_status: 'pending' | 'approved' | 'rejected';
   producer_id: string;
 }
 
@@ -36,6 +39,8 @@ interface Props {
 }
 
 export default function ProductEditDialog({ product, open, onOpenChange, onSaved, isNew, producerId }: Props) {
+  const { data: categories = [] } = useProductCategories();
+  const [requestedCategory, setRequestedCategory] = useState('');
   const [form, setForm] = useState(() => getDefaults(product, producerId));
   const [bulkTiers, setBulkTiers] = useState<BulkTier[]>(() => parseBulk(product?.bulk_pricing));
   const [images, setImages] = useState<string[]>(() => product?.images || []);
@@ -117,6 +122,7 @@ export default function ProductEditDialog({ product, open, onOpenChange, onSaved
       is_active: form.is_active,
       commission_type: form.commission_override ? form.commission_type : null,
       commission_value: form.commission_override ? (parseFloat(String(form.commission_value)) || 0) : null,
+      approval_status: 'pending' as const,
     };
 
     const dbPayload = {
@@ -141,6 +147,20 @@ export default function ProductEditDialog({ product, open, onOpenChange, onSaved
     setSaving(false);
     onOpenChange(false);
     onSaved();
+  };
+
+  const requestCategory = async () => {
+    const ownerId = producerId || product?.producer_id;
+    if (!requestedCategory.trim() || !ownerId) return;
+    const { error } = await supabase.from('category_requests').insert({
+      producer_id: ownerId,
+      name: requestedCategory.trim(),
+    });
+    if (error) toast.error(error.message);
+    else {
+      toast.success('Category request sent for admin approval');
+      setRequestedCategory('');
+    }
   };
 
   return (
@@ -190,7 +210,19 @@ export default function ProductEditDialog({ product, open, onOpenChange, onSaved
           </div>
 
           <div className="grid gap-4 grid-cols-2">
-            <div className="space-y-2"><Label>Category</Label><Input value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))} placeholder="e.g. Textiles" /></div>
+            <div className="space-y-2">
+              <Label>Approved Category</Label>
+              <select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}>
+                <option value="">Select a category</option>
+                {categories.map(category => <option key={category.id} value={category.name}>{category.parent_id ? `— ${category.name}` : category.name}</option>)}
+                {form.category && !categories.some(category => category.name === form.category) && <option value={form.category}>{form.category}</option>}
+              </select>
+              <div className="flex gap-2">
+                <Input value={requestedCategory} onChange={event => setRequestedCategory(event.target.value)} placeholder="Request a new category" />
+                <Button type="button" variant="outline" onClick={requestCategory}>Request</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">New categories require admin approval before producers can use them.</p>
+            </div>
             <div className="space-y-2"><Label>Base Price ($)</Label><Input type="number" value={form.base_price} onChange={e => setForm(f => ({ ...f, base_price: e.target.value }))} placeholder="0.00" /></div>
           </div>
 
