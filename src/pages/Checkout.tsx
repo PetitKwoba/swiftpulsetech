@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart, getUnitPrice } from '@/lib/cart-context';
 import { useAuth } from '@/lib/auth-context';
-import { useCurrency } from '@/lib/currency-context';
+import { PAYSTACK_SUPPORTED_CURRENCIES, useCurrency } from '@/lib/currency-context';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,13 +14,15 @@ import { Trash2, ArrowLeft, ShoppingCart, Info, Tag, CheckCircle2, Gift } from '
 import { toast } from 'sonner';
 import { ShippingAddress } from '@/lib/types';
 import ShippingCalculator from '@/components/ShippingCalculator';
+import { calculateCheckoutPricing, convertUsdItemPrice } from '@/lib/checkout-pricing';
+import { openPaystackInline } from '@/lib/paystack-inline';
 
 const PLATFORM_FEE_PERCENT = 5;
 
 export default function Checkout() {
-  const { items, updateQuantity, removeItem, clearCart, total } = useCart();
+  const { items, updateQuantity, removeItem, total } = useCart();
   const { user } = useAuth();
-  const { format } = useCurrency();
+  const { format, currency } = useCurrency();
   const navigate = useNavigate();
   const [shipping, setShipping] = useState({ name: '', address: '', city: '', country: '', phone: '' });
   const [guestEmail, setGuestEmail] = useState('');
@@ -31,6 +33,15 @@ export default function Checkout() {
   const [discountCode, setDiscountCode] = useState('');
   const [appliedDiscount, setAppliedDiscount] = useState<{ id: string; code: string; type: string; value: number; amount: number } | null>(null);
   const [applyingCode, setApplyingCode] = useState(false);
+  const [selectedShipping, setSelectedShipping] = useState<{
+    id: string;
+    name: string;
+    cost: number;
+    days: string;
+    zone: string;
+  } | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<{ orderId: string; signature: string } | null>(null);
+  const [paymentFallbackUrl, setPaymentFallbackUrl] = useState<string | null>(null);
 
   // Pre-fill referral code from product page session storage
   useEffect(() => {
@@ -146,7 +157,46 @@ export default function Checkout() {
     }
   };
 
-  const finalTotal = appliedDiscount ? total - appliedDiscount.amount : total;
+  const discountUsd = useMemo(() => {
+    if (!appliedDiscount) return 0;
+    return appliedDiscount.type === 'percentage'
+      ? total * (appliedDiscount.value / 100)
+      : Math.min(appliedDiscount.value, total);
+  }, [appliedDiscount, total]);
+
+  const pricing = useMemo(() => calculateCheckoutPricing({
+    subtotalUsd: total,
+    discountUsd,
+    shippingUsd: selectedShipping?.cost || 0,
+    exchangeRate: currency.exchange_rate,
+    currency: currency.code,
+  }), [currency.code, currency.exchange_rate, discountUsd, selectedShipping?.cost, total]);
+
+  const formatPaymentAmount = (amount: number) => `${currency.symbol}${new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount)}`;
+
+  const checkoutSignature = useMemo(() => JSON.stringify({
+    items: items.map(item => [item.product.id, item.quantity, getUnitPrice(item.product, item.quantity)]),
+    currency: currency.code,
+    exchangeRate: currency.exchange_rate,
+    discount: appliedDiscount?.amount || 0,
+    shipping: selectedShipping,
+    shippingAddress: shipping,
+    guestEmail: user ? null : guestEmail.trim().toLowerCase(),
+    referralCode: referralCode.trim().toUpperCase(),
+  }), [
+    items,
+    currency.code,
+    currency.exchange_rate,
+    appliedDiscount?.amount,
+    selectedShipping,
+    shipping,
+    user,
+    guestEmail,
+    referralCode,
+  ]);
 
   const handleOrder = async () => {
     if (!shipping.name || !shipping.address || !shipping.city || !shipping.country || !shipping.phone) {
@@ -157,9 +207,37 @@ export default function Checkout() {
       toast.error('Please enter your email so we can send your order updates');
       return;
     }
+    if (!selectedShipping) {
+      toast.error('Please select a shipping option');
+      return;
+    }
+    if (!PAYSTACK_SUPPORTED_CURRENCIES.includes(currency.code as typeof PAYSTACK_SUPPORTED_CURRENCIES[number])) {
+      toast.error(`${currency.code} is not currently enabled for Paystack checkout. Select USD or KES.`);
+      return;
+    }
     setSubmitting(true);
+    setPaymentFallbackUrl(null);
 
     try {
+      if (pendingPayment?.signature === checkoutSignature) {
+        const { data, error } = await supabase.functions.invoke('paystack-initialize', {
+          body: {
+            order_id: pendingPayment.orderId,
+            callback_url: `${window.location.origin}/payment/callback`,
+            guest_email: user ? undefined : guestEmail,
+          },
+        });
+        if (error || !data?.access_code) throw new Error(data?.error || 'Payment initialization failed.');
+        setPaymentFallbackUrl(data.authorization_url || null);
+        try {
+          await openPaystackInline(data.access_code);
+          toast.success('Payment window opened. Complete payment to confirm your order.');
+        } catch {
+          toast.error('The secure payment popup could not open. Use the hosted Paystack payment link below.');
+        }
+        return;
+      }
+
       // Validate stock availability
       const stockCheckItems = items.map(item => ({
         product_id: item.product.id,
@@ -180,8 +258,18 @@ export default function Checkout() {
       }
 
       // Create order in DB
+      const orderId = crypto.randomUUID();
       const orderPayload: any = {
-        total_amount: finalTotal,
+        id: orderId,
+        base_currency: 'USD',
+        subtotal_amount: pricing.subtotal,
+        discount_amount: pricing.discount,
+        shipping_amount: pricing.shipping,
+        shipping_option: selectedShipping.id,
+        shipping_zone: selectedShipping.zone,
+        exchange_rate: pricing.exchangeRate,
+        currency: pricing.currency,
+        total_amount: pricing.total,
         shipping_address: shipping,
         status: 'Pending',
         payment_status: 'pending',
@@ -190,29 +278,35 @@ export default function Checkout() {
       if (user) {
         orderPayload.wholesaler_id = user.id;
         orderPayload.discount_code_id = appliedDiscount?.id || null;
-        orderPayload.discount_amount = appliedDiscount?.amount || 0;
       } else {
         orderPayload.guest_email = guestEmail.trim().toLowerCase();
         orderPayload.guest_name = shipping.name;
         orderPayload.guest_phone = shipping.phone;
       }
 
-      const { data: order, error: orderError } = await supabase.from('orders').insert(orderPayload).select().single();
+      const { error: orderError } = await supabase.from('orders').insert(orderPayload);
 
-      if (orderError || !order) {
+      if (orderError) {
         toast.error('Failed to create order: ' + (orderError?.message || 'Unknown error'));
         return;
       }
 
       // Create order items (stock auto-deducted by trigger)
-      const orderItems = items.map(item => ({
-        order_id: order.id,
-        product_id: item.product.id,
-        producer_id: item.product.producer_id,
-        quantity: item.quantity,
-        unit_price: getUnitPrice(item.product, item.quantity),
-        subtotal: getUnitPrice(item.product, item.quantity) * item.quantity,
-      }));
+      const orderItems = items.map(item => {
+        const baseUnitPrice = getUnitPrice(item.product, item.quantity);
+        const unitPrice = convertUsdItemPrice(baseUnitPrice, pricing.exchangeRate);
+        const baseSubtotal = baseUnitPrice * item.quantity;
+        return {
+          order_id: orderId,
+          product_id: item.product.id,
+          producer_id: item.product.producer_id,
+          quantity: item.quantity,
+          base_unit_price: baseUnitPrice,
+          base_subtotal: baseSubtotal,
+          unit_price: unitPrice,
+          subtotal: unitPrice * item.quantity,
+        };
+      });
 
       const { error: itemsError } = await supabase.from('order_items').insert(orderItems);
       if (itemsError) {
@@ -224,9 +318,9 @@ export default function Checkout() {
       if (user && appliedDiscount) {
         await supabase.from('discount_usage').insert({
           discount_code_id: appliedDiscount.id,
-          order_id: order.id,
+          order_id: orderId,
           user_id: user.id,
-          discount_amount: appliedDiscount.amount,
+          discount_amount: pricing.discount,
         });
         await supabase.rpc('increment_discount_usage', { discount_id: appliedDiscount.id });
       }
@@ -234,7 +328,7 @@ export default function Checkout() {
       // Send notification (registered users only)
       if (user) {
         supabase.functions.invoke('send-notification', {
-          body: { event_type: 'order_placed', order_id: order.id, user_id: user.id },
+          body: { event_type: 'order_placed', order_id: orderId, user_id: user.id },
         }).catch(() => {});
       }
 
@@ -255,16 +349,21 @@ export default function Checkout() {
       // Initialize Paystack payment
       const callbackUrl = `${window.location.origin}/payment/callback`;
       const { data: paystackData, error: paystackError } = await supabase.functions.invoke('paystack-initialize', {
-        body: { order_id: order.id, callback_url: callbackUrl, guest_email: user ? undefined : guestEmail },
+        body: { order_id: orderId, callback_url: callbackUrl, guest_email: user ? undefined : guestEmail },
       });
 
-      if (paystackError || !paystackData?.authorization_url) {
-        toast.error('Payment initialization failed. Please try again.');
-        return;
+      if (paystackError || !paystackData?.access_code) {
+        throw new Error(paystackData?.error || 'Payment initialization failed. Please try again.');
       }
 
-      clearCart();
-      window.location.href = paystackData.authorization_url;
+      setPendingPayment({ orderId, signature: checkoutSignature });
+      setPaymentFallbackUrl(paystackData.authorization_url || null);
+      try {
+        await openPaystackInline(paystackData.access_code);
+        toast.success('Payment window opened. Complete payment to confirm your order.');
+      } catch {
+        toast.error('The secure payment popup could not open. Use the hosted Paystack payment link below.');
+      }
     } catch (err) {
       toast.error('Something went wrong. Please try again.');
     } finally {
@@ -319,8 +418,8 @@ export default function Checkout() {
                         <TableCell>
                           <Input type="number" min={item.product.moq} value={item.quantity} onChange={e => updateQuantity(item.product.id, parseInt(e.target.value) || 0)} className="w-20" />
                         </TableCell>
-                        <TableCell>${price.toFixed(2)}</TableCell>
-                        <TableCell className="font-semibold">${(price * item.quantity).toFixed(2)}</TableCell>
+                        <TableCell>{format(price)}</TableCell>
+                        <TableCell className="font-semibold">{format(price * item.quantity)}</TableCell>
                         <TableCell><Button variant="ghost" size="icon" onClick={() => removeItem(item.product.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
                       </TableRow>
                     );
@@ -380,7 +479,10 @@ export default function Checkout() {
             </CardContent>
           </Card>
 
-          <ShippingCalculator totalWeight={items.reduce((sum, item) => sum + item.quantity * 0.5, 0)} />
+          <ShippingCalculator
+            totalWeight={items.reduce((sum, item) => sum + item.quantity * 0.5, 0)}
+            onSelect={setSelectedShipping}
+          />
         </div>
 
         <div>
@@ -428,18 +530,26 @@ export default function Checkout() {
                 </div>
               )}
 
-              <div className="flex justify-between text-sm"><span className="text-muted-foreground">Items ({items.length})</span><span>{format(total)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-muted-foreground">Items ({items.length})</span><span>{formatPaymentAmount(pricing.subtotal)}</span></div>
               {appliedDiscount && (
-                <div className="flex justify-between text-sm text-green-600"><span>Discount</span><span>-{format(appliedDiscount.amount)}</span></div>
+                <div className="flex justify-between text-sm text-green-600"><span>Discount</span><span>-{formatPaymentAmount(pricing.discount)}</span></div>
               )}
-              <div className="flex justify-between text-sm"><span className="text-muted-foreground">Shipping</span><span className="text-muted-foreground">Arranged by producer</span></div>
-              <div className="border-t pt-3 flex justify-between font-display font-bold text-lg"><span>Total</span><span>{format(finalTotal)}</span></div>
+              <div className="flex justify-between gap-4 text-sm">
+                <span className="text-muted-foreground">{selectedShipping ? selectedShipping.name : 'Shipping'}</span>
+                <span>{selectedShipping ? formatPaymentAmount(pricing.shipping) : 'Select option'}</span>
+              </div>
+              <div className="border-t pt-3 flex justify-between font-display font-bold text-lg"><span>Total</span><span>{formatPaymentAmount(pricing.total)}</span></div>
               <Button className="w-full mt-2" size="lg" onClick={handleOrder} disabled={submitting}>
                 {submitting ? 'Placing Order...' : 'Pay & Place Order'}
               </Button>
               <p className="text-xs text-center text-muted-foreground">
-                Payment held by OdungaMarket. Producers paid every Monday.
+                You will be charged {formatPaymentAmount(pricing.total)} {currency.code} through Paystack.
               </p>
+              {paymentFallbackUrl && (
+                <Button variant="outline" className="w-full" onClick={() => window.location.assign(paymentFallbackUrl)}>
+                  Open hosted Paystack payment
+                </Button>
+              )}
             </CardContent>
           </Card>
         </div>

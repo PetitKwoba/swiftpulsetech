@@ -38,7 +38,7 @@ serve(async (req) => {
     }
 
     const { reference, metadata, amount, currency } = event.data;
-    const orderId = metadata?.order_id || reference?.replace(/^(odunga_|waholo_)/, "");
+    const orderId = metadata?.order_id;
 
     if (!orderId) throw new Error("No order_id in webhook payload");
 
@@ -46,18 +46,47 @@ serve(async (req) => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Update order payment status
-    const { error: updateError } = await supabase
+    const { data: currentOrder, error: orderLookupError } = await supabase
+      .from("orders")
+      .select("id, total_amount, currency, payment_reference, payment_status")
+      .eq("id", orderId)
+      .single();
+    if (orderLookupError || !currentOrder) throw new Error("Order not found");
+    if (currentOrder.payment_status === "paid") {
+      return new Response(JSON.stringify({ received: true, already_processed: true }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const expectedAmount = Math.round(Number(currentOrder.total_amount) * 100);
+    const expectedCurrency = String(currentOrder.currency || "USD").toUpperCase();
+    if (
+      Number(amount) !== expectedAmount
+      || String(currency || "").toUpperCase() !== expectedCurrency
+      || currentOrder.payment_reference !== reference
+    ) {
+      throw new Error("Webhook amount, currency, or reference does not match the order");
+    }
+
+    // Update once so retries cannot duplicate ledger and notification effects.
+    const { data: updatedOrders, error: updateError } = await supabase
       .from("orders")
       .update({
         payment_status: "paid",
         status: "Confirmed",
       })
-      .eq("id", orderId);
+      .eq("id", orderId)
+      .eq("payment_status", "pending")
+      .select("id");
 
     if (updateError) {
       console.error("Failed to update order:", updateError);
       throw new Error("Failed to update order");
+    }
+    if (!updatedOrders?.length) {
+      return new Response(JSON.stringify({ received: true, already_processed: true }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     // Log payment in payouts table for Monday disbursement

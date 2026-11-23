@@ -7,6 +7,8 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type",
 };
 
+const SUPPORTED_CURRENCIES = new Set(["KES"]);
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -40,6 +42,24 @@ serve(async (req) => {
 
     if (orderError || !order) throw new Error("Order not found");
     if (order.payment_status === "paid") throw new Error("Order already paid");
+    const currency = String(order.currency || "USD").toUpperCase();
+    const amount = Number(order.total_amount);
+    if (!SUPPORTED_CURRENCIES.has(currency)) {
+      throw new Error(`${currency} is not enabled for Paystack checkout on this account.`);
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error("Order total must be greater than zero");
+    }
+    const smallestUnitAmount = Math.round(amount * 100);
+    if (Math.abs(smallestUnitAmount / 100 - amount) > 0.0001) {
+      throw new Error("Order total is not valid for payment");
+    }
+    const calculatedTotal = Math.round(
+      (Number(order.subtotal_amount) - Number(order.discount_amount || 0) + Number(order.shipping_amount || 0)) * 100
+    ) / 100;
+    if (Math.abs(calculatedTotal - amount) > 0.001) {
+      throw new Error("Order payment breakdown does not match the order total");
+    }
 
     // Authorize: order must belong to the auth'd user, or be a guest order
     if (order.wholesaler_id) {
@@ -74,14 +94,16 @@ serve(async (req) => {
       },
       body: JSON.stringify({
         email: buyerEmail,
-        amount: Math.round(order.total_amount * 100),
-        currency: "KES",
-        reference: `odunga_${order_id}`,
+        amount: smallestUnitAmount,
+        currency,
+        reference: `odunga_${order_id}_${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`,
         callback_url,
         metadata: {
           order_id,
           wholesaler_id: order.wholesaler_id,
           is_guest: !order.wholesaler_id,
+          total_amount: amount,
+          currency,
           custom_fields: [
             { display_name: "Order ID", variable_name: "order_id", value: order_id },
             { display_name: "Customer", variable_name: "customer_name", value: buyerName },
@@ -107,6 +129,9 @@ serve(async (req) => {
         authorization_url: paystackData.data.authorization_url,
         access_code: paystackData.data.access_code,
         reference: paystackData.data.reference,
+        amount,
+        currency,
+        email: buyerEmail,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

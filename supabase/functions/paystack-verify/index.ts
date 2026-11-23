@@ -35,7 +35,25 @@ serve(async (req) => {
     }
 
     const txData = verifyData.data;
-    const orderId = txData.metadata?.order_id || reference.replace("waholo_", "");
+    const orderId = txData.metadata?.order_id;
+    if (!orderId) throw new Error("No order metadata on payment");
+
+    const { data: order, error: orderError } = await supabase
+      .from("orders")
+      .select("id, total_amount, currency, payment_reference, payment_status")
+      .eq("id", orderId)
+      .single();
+    if (orderError || !order) throw new Error("Order not found");
+
+    const expectedAmount = Math.round(Number(order.total_amount) * 100);
+    const expectedCurrency = String(order.currency || "USD").toUpperCase();
+    const providerCurrency = String(txData.currency || "").toUpperCase();
+    if (Number(txData.amount) !== expectedAmount || providerCurrency !== expectedCurrency) {
+      throw new Error("Payment amount or currency does not match the order");
+    }
+    if (order.payment_reference !== reference) {
+      throw new Error("Payment reference does not match the order");
+    }
 
     if (txData.status === "success") {
       // Update order if not already updated by webhook
@@ -46,13 +64,25 @@ serve(async (req) => {
         .eq("payment_status", "pending");
 
       return new Response(
-        JSON.stringify({ verified: true, status: "success", order_id: orderId }),
+        JSON.stringify({
+          verified: true,
+          status: "success",
+          order_id: orderId,
+          amount: Number(order.total_amount),
+          currency: expectedCurrency,
+        }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
     return new Response(
-      JSON.stringify({ verified: true, status: txData.status, order_id: orderId }),
+      JSON.stringify({
+        verified: true,
+        status: txData.status,
+        order_id: orderId,
+        amount: Number(order.total_amount),
+        currency: expectedCurrency,
+      }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {

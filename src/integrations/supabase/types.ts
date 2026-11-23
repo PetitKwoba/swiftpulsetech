@@ -688,6 +688,8 @@ export type Database = {
       }
       order_items: {
         Row: {
+          base_subtotal: number | null
+          base_unit_price: number | null
           funds_released_at: string | null
           id: string
           order_id: string
@@ -703,6 +705,8 @@ export type Database = {
           unit_price: number
         }
         Insert: {
+          base_subtotal?: number | null
+          base_unit_price?: number | null
           funds_released_at?: string | null
           id?: string
           order_id: string
@@ -718,6 +722,8 @@ export type Database = {
           unit_price?: number
         }
         Update: {
+          base_subtotal?: number | null
+          base_unit_price?: number | null
           funds_released_at?: string | null
           id?: string
           order_id?: string
@@ -789,10 +795,12 @@ export type Database = {
       }
       orders: {
         Row: {
+          base_currency: string
           created_at: string
           currency: string | null
           discount_amount: number | null
           discount_code_id: string | null
+          exchange_rate: number
           guest_email: string | null
           guest_name: string | null
           guest_phone: string | null
@@ -801,16 +809,22 @@ export type Database = {
           payment_status: string
           referral_code: string | null
           shipping_address: Json
+          shipping_amount: number
+          shipping_option: string | null
+          shipping_zone: string | null
           status: string
+          subtotal_amount: number
           total_amount: number
           updated_at: string
           wholesaler_id: string | null
         }
         Insert: {
+          base_currency?: string
           created_at?: string
           currency?: string | null
           discount_amount?: number | null
           discount_code_id?: string | null
+          exchange_rate?: number
           guest_email?: string | null
           guest_name?: string | null
           guest_phone?: string | null
@@ -819,16 +833,22 @@ export type Database = {
           payment_status?: string
           referral_code?: string | null
           shipping_address?: Json
+          shipping_amount?: number
+          shipping_option?: string | null
+          shipping_zone?: string | null
           status?: string
+          subtotal_amount?: number
           total_amount?: number
           updated_at?: string
           wholesaler_id?: string | null
         }
         Update: {
+          base_currency?: string
           created_at?: string
           currency?: string | null
           discount_amount?: number | null
           discount_code_id?: string | null
+          exchange_rate?: number
           guest_email?: string | null
           guest_name?: string | null
           guest_phone?: string | null
@@ -837,7 +857,11 @@ export type Database = {
           payment_status?: string
           referral_code?: string | null
           shipping_address?: Json
+          shipping_amount?: number
+          shipping_option?: string | null
+          shipping_zone?: string | null
           status?: string
+          subtotal_amount?: number
           total_amount?: number
           updated_at?: string
           wholesaler_id?: string | null

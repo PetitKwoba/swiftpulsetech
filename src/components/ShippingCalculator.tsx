@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
@@ -43,7 +43,7 @@ interface ShippingCalculatorProps {
   totalWeight?: number; // in kg, estimated from cart
   originCountry?: string;
   destinationCountry?: string;
-  onSelect?: (option: { id: string; name: string; cost: number; days: string }) => void;
+  onSelect?: (option: { id: string; name: string; cost: number; days: string; zone: string }) => void;
 }
 
 export default function ShippingCalculator({
@@ -57,6 +57,10 @@ export default function ShippingCalculator({
   const [selectedOption, setSelectedOption] = useState('standard');
   const [weight, setWeight] = useState(totalWeight);
 
+  useEffect(() => {
+    setWeight(Math.max(1, Math.round(totalWeight * 100) / 100));
+  }, [totalWeight]);
+
   const zone = selectedZone;
   const multiplier = ZONE_MULTIPLIERS[zone] || 1;
 
@@ -66,6 +70,19 @@ export default function ShippingCalculator({
       totalCost: Math.round((opt.baseCost + opt.perKgCost * weight) * multiplier * 100) / 100,
     }));
   }, [weight, multiplier]);
+
+  useEffect(() => {
+    const selected = estimates.find(option => option.id === selectedOption);
+    if (selected) {
+      onSelect?.({
+        id: selected.id,
+        name: selected.name,
+        cost: selected.totalCost,
+        days: selected.estimatedDays,
+        zone: selectedZone,
+      });
+    }
+  }, [estimates, onSelect, selectedOption, selectedZone]);
 
   return (
     <Card>
@@ -111,7 +128,7 @@ export default function ShippingCalculator({
                 key={opt.id}
                 onClick={() => {
                   setSelectedOption(opt.id);
-                  onSelect?.({ id: opt.id, name: opt.name, cost: opt.totalCost, days: opt.estimatedDays });
+                  onSelect?.({ id: opt.id, name: opt.name, cost: opt.totalCost, days: opt.estimatedDays, zone: selectedZone });
                 }}
                 className={`w-full rounded-lg border p-3 text-left transition-colors ${
                   isSelected ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/30'
@@ -136,7 +153,7 @@ export default function ShippingCalculator({
         </div>
 
         <p className="text-xs text-muted-foreground">
-          * Estimates only. Final shipping arranged by producer. Actual costs may vary.
+          The selected estimate is included in your checkout total. Final logistics remain arranged by the producer.
         </p>
       </CardContent>
     </Card>

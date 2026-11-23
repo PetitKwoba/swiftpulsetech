@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth-context';
+import { useCart } from '@/lib/cart-context';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
@@ -10,12 +11,17 @@ export default function PaymentCallback() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { session } = useAuth();
+  const { clearCart } = useCart();
   const [status, setStatus] = useState<'verifying' | 'success' | 'failed'>('verifying');
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [paidAmount, setPaidAmount] = useState<{ amount: number; currency: string } | null>(null);
 
   useEffect(() => {
     const reference = searchParams.get('reference') || searchParams.get('trxref');
-    if (!reference || !session) return;
+    if (!reference) {
+      setStatus('failed');
+      return;
+    }
 
     const verify = async () => {
       try {
@@ -28,6 +34,8 @@ export default function PaymentCallback() {
         if (data.status === 'success') {
           setStatus('success');
           setOrderId(data.order_id);
+          setPaidAmount({ amount: Number(data.amount), currency: data.currency });
+          clearCart();
         } else {
           setStatus('failed');
         }
@@ -37,7 +45,7 @@ export default function PaymentCallback() {
     };
 
     verify();
-  }, [searchParams, session]);
+  }, [clearCart, searchParams]);
 
   return (
     <div className="container mx-auto flex items-center justify-center px-4 py-20">
@@ -55,8 +63,9 @@ export default function PaymentCallback() {
               <CheckCircle2 className="h-12 w-12 text-green-500" />
               <h2 className="font-display text-xl font-bold">Payment Successful! 🎉</h2>
               <p className="text-sm text-muted-foreground">Your order has been confirmed. The producer will arrange shipping.</p>
-              <Button className="mt-2" onClick={() => navigate('/dashboard/wholesaler')}>
-                View My Orders
+              {paidAmount && <p className="font-medium">{paidAmount.currency} {paidAmount.amount.toFixed(2)}</p>}
+              <Button className="mt-2" onClick={() => navigate(session ? '/dashboard/wholesaler' : '/')}>
+                {session ? 'View My Orders' : 'Return to Marketplace'}
               </Button>
             </>
           )}

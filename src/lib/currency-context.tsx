@@ -19,6 +19,9 @@ interface CurrencyContextType {
 }
 
 const defaultCurrency: Currency = { code: 'USD', name: 'US Dollar', symbol: '$', exchange_rate: 1 };
+// This reflects the current merchant account. Expand this list after Paystack
+// enables additional settlement currencies for the OdungaMarket merchant.
+export const PAYSTACK_SUPPORTED_CURRENCIES = ['KES'] as const;
 
 const CurrencyContext = createContext<CurrencyContextType>({
   currency: defaultCurrency,
